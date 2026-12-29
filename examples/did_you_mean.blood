@@ -29,4 +29,7 @@ pub fn main() fails { strsim.Error } {
     dbg("jaro(martha, marhta) = ${strsim.jaro("martha", "marhta")}")
     dbg("jaro_winkler(martha, marhta) = ${strsim.jaro_winkler("martha", "marhta")}")
     let _ = dbg("sorensen_dice(healed, sealed) = ${strsim.sorensen_dice("healed", "sealed")}")
+    let words_a: Vec<str> = ["the", "quick", "brown", "fox"]
+    let words_b: Vec<str> = ["the", "quick", "red", "fox", "jumps"]
+    let _ = dbg("generic_levenshtein(words) = ${strsim.generic_levenshtein(words_a, words_b)}")
 }

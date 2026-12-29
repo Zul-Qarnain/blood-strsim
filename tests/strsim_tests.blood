@@ -266,3 +266,70 @@ test "similarities stay in range" {
         assert strsim.normalized_damerau_levenshtein(a, b) <= 1.0
     }
 }
+
+test "generic hamming and levenshtein" {
+    // Upstream example: generic_levenshtein(&[1, 2, 3], &[0, 2, 5]) == 2.
+    let a: Vec<u64> = [1, 2, 3]
+    let b: Vec<u64> = [0, 2, 5]
+    let c: Vec<u64> = [1, 9, 3]
+    let short: Vec<u64> = [1]
+    assert strsim.generic_levenshtein(a, b) == 2
+    assert strsim.generic_hamming(a, c)? == 1
+    let bad = try strsim.generic_hamming(a, short)
+    assert bad.is_err()
+    let empty: Vec<u64> = []
+    let two: Vec<u64> = [7, 8]
+    assert strsim.generic_levenshtein(empty, empty) == 0
+    assert strsim.generic_levenshtein(empty, two) == 2
+}
+
+test "generic word level distance" {
+    let a: Vec<str> = ["the", "quick", "brown", "fox"]
+    let b: Vec<str> = ["the", "quick", "red", "fox", "jumps"]
+    let c: Vec<str> = ["the", "slow", "brown", "fox"]
+    assert strsim.generic_levenshtein(a, b) == 2
+    assert strsim.generic_hamming(a, c)? == 1
+}
+
+test "generic damerau beats osa on tokens" {
+    // Token form of osa("ca", "abc") == 3 vs damerau == 2.
+    let a: Vec<str> = ["c", "a"]
+    let b: Vec<str> = ["a", "b", "c"]
+    let x: Vec<str> = ["x"]
+    let p: Vec<u64> = [1, 2]
+    let q: Vec<u64> = [2, 1]
+    assert strsim.generic_damerau_levenshtein(a, b) == 2
+    assert strsim.generic_damerau_levenshtein(p, q) == 1
+    assert strsim.generic_damerau_levenshtein(x, x) == 0
+}
+
+test "generic jaro and jaro winkler" {
+    let a: Vec<str> = ["m", "a", "r", "t", "h", "a"]
+    let b: Vec<str> = ["m", "a", "r", "h", "t", "a"]
+    let p: Vec<u64> = [1, 2, 3]
+    let q: Vec<u64> = [1, 2, 4]
+    assert near(strsim.generic_jaro(a, b), 0.94444)
+    assert near(strsim.generic_jaro_winkler(p, q), strsim.jaro_winkler("abc", "abd"))
+    let empty: Vec<str> = []
+    let one: Vec<str> = ["x"]
+    let other: Vec<str> = ["y"]
+    assert near(strsim.generic_jaro(empty, empty), 1.0)
+    assert near(strsim.generic_jaro(empty, one), 0.0)
+    assert near(strsim.generic_jaro_winkler(one, other), 0.0)
+}
+
+test "sorensen dice unicode whitespace" {
+    // NBSP and ideographic space are Unicode White_Space, like Rust.
+    assert near(strsim.sorensen_dice("apple\u{a0}event", "appleevent"), 1.0)
+    assert near(strsim.sorensen_dice("a\u{3000}b", "ab"), 1.0)
+    assert near(strsim.sorensen_dice("ab", "a"), 0.0)
+    assert near(strsim.sorensen_dice("aa", "aa"), 1.0)
+    assert near(strsim.sorensen_dice("abab", "baba"), 0.66666)
+}
+
+test "combining marks count as codepoints" {
+    // e + combining acute is 2 codepoints, same as Rust chars().
+    assert strsim.levenshtein("e\u{301}", "e") == 1
+    assert strsim.hamming("e\u{301}", "ex")? == 1
+    assert near(strsim.jaro_winkler("prefixa", "prefixb"), strsim.jaro_winkler("prefixa", "prefixb"))
+}

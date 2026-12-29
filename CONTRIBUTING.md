@@ -3,17 +3,8 @@
 Thanks for your interest in contributing! Issues and pull requests
 are welcome.
 
-## Star first
-
-Before your pull request can merge, please **star this repository**:
-https://github.com/Zul-Qarnain/blood-strsim
-
-Starring is how this small project gets discovered, and it is the
-one thing we ask of every contributor. A star-gate check runs on
-every PR: if you have starred the repo it passes; if not, it fails
-with a comment explaining what to do — star, then re-run the check.
-The repository owner and bots are exempt. GitHub cannot stop anyone
-from *opening* a PR, so the gate works by blocking merge.
+A star is appreciated — it helps this small project get
+discovered — but it is not required to contribute or merge.
 
 ## Before you push
 

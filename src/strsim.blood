@@ -14,10 +14,12 @@ pub enum Error {
     DifferentLengthArgs,
 }
 
-fn codepoints(s: str) -> Vec<std.text.Char> {
-    let out = Vec.new<std.text.Char>()
+// Codepoints as u64: std.text.Char has no std.Eq impl in Blood
+// 0.0.26, so the generic cores below could not take Vec<Char>.
+fn codepoints(s: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
     for c in s.chars() {
-        out.push(c)
+        out.push(c.to_u64())
     }
     out
 }
@@ -30,14 +32,12 @@ fn max_u64(a: u64, b: u64) -> u64 {
     if a > b { a } else { b }
 }
 
-/// Number of positions where the two strings differ.
-/// Fails with `Error.DifferentLengthArgs` when the codepoint counts
-/// differ, mirroring Rust strsim's `Err(DifferentLengthArgs)`.
+/// Number of positions where the two sequences differ.
+/// Fails with `Error.DifferentLengthArgs` when the lengths differ,
+/// mirroring Rust strsim's `generic_hamming`.
 ///
-/// `hamming("hamming", "hammers")` is 3.
-pub fn hamming(a: str, b: str) -> u64 fails { Error } {
-    let xs = codepoints(a)
-    let ys = codepoints(b)
+/// `generic_hamming([1, 2, 3], [1, 9, 3])` is 1.
+pub fn generic_hamming<T: std.Eq>(xs: Vec<T>, ys: Vec<T>) -> u64 fails { Error } {
     if xs.len() != ys.len() {
         fail .DifferentLengthArgs
     }
@@ -48,12 +48,22 @@ pub fn hamming(a: str, b: str) -> u64 fails { Error } {
     count
 }
 
-/// Minimum insertions, deletions and substitutions to turn `a` into `b`.
+/// Number of positions where the two strings differ.
+/// Fails with `Error.DifferentLengthArgs` when the codepoint counts
+/// differ, mirroring Rust strsim's `Err(DifferentLengthArgs)`.
 ///
-/// `levenshtein("kitten", "sitting")` is 3.
-pub fn levenshtein(a: str, b: str) -> u64 {
-    let xs = codepoints(a)
-    let ys = codepoints(b)
+/// `hamming("hamming", "hammers")` is 3.
+pub fn hamming(a: str, b: str) -> u64 fails { Error } {
+    generic_hamming(codepoints(a), codepoints(b))?
+}
+
+/// Minimum insertions, deletions and substitutions to turn one
+/// sequence into the other, mirroring Rust strsim's
+/// `generic_levenshtein`. Elements may be any `std.Eq` type, so
+/// this also gives word-level distance over `Vec<str>`.
+///
+/// `generic_levenshtein([1, 2, 3], [0, 2, 5])` is 2.
+pub fn generic_levenshtein<T: std.Eq>(xs: Vec<T>, ys: Vec<T>) -> u64 {
     let n = xs.len()
     let m = ys.len()
     if n == 0 { return m }
@@ -75,6 +85,13 @@ pub fn levenshtein(a: str, b: str) -> u64 {
     prev[m]
 }
 
+/// Minimum insertions, deletions and substitutions to turn `a` into `b`.
+///
+/// `levenshtein("kitten", "sitting")` is 3.
+pub fn levenshtein(a: str, b: str) -> u64 {
+    generic_levenshtein(codepoints(a), codepoints(b))
+}
+
 /// Levenshtein as a similarity: 1.0 identical, 0.0 nothing shared.
 /// Two empty strings score 1.0; one empty string scores 0.0.
 pub fn normalized_levenshtein(a: str, b: str) -> f64 {
@@ -82,7 +99,7 @@ pub fn normalized_levenshtein(a: str, b: str) -> f64 {
     let ys = codepoints(b)
     if xs.len() == 0 && ys.len() == 0 { return 1.0 }
     let longest = max_u64(xs.len(), ys.len())
-    1.0 - levenshtein(a, b).to_f64() / longest.to_f64()
+    1.0 - generic_levenshtein(xs, ys).to_f64() / longest.to_f64()
 }
 
 /// Optimal string alignment distance: Levenshtein plus adjacent
@@ -115,12 +132,11 @@ pub fn osa_distance(a: str, b: str) -> u64 {
     d[n * width + m]
 }
 
-/// True Damerau-Levenshtein distance: like OSA, but substrings may be
-/// edited any number of times, so the triangle inequality holds.
-/// `damerau_levenshtein("ab", "bca")` is 2.
-pub fn damerau_levenshtein(a: str, b: str) -> u64 {
-    let xs = codepoints(a)
-    let ys = codepoints(b)
+/// True Damerau-Levenshtein distance over any `std.Eq` elements,
+/// mirroring Rust strsim's `generic_damerau_levenshtein`: like OSA,
+/// but substrings may be edited any number of times, so the
+/// triangle inequality holds.
+pub fn generic_damerau_levenshtein<T: std.Eq>(xs: Vec<T>, ys: Vec<T>) -> u64 {
     let n = xs.len()
     let m = ys.len()
     if n == 0 { return m }
@@ -139,11 +155,15 @@ pub fn damerau_levenshtein(a: str, b: str) -> u64 {
         d[(j + 1) * width] = max_distance
         d[(j + 1) * width + 1] = j
     }
-    let last_row = Map.new<u64, u64>()
     for i in 1..=n {
         let db: u64 = 0
         for j in 1..=m {
-            let k = last_row.lookup(ys[j - 1].to_u64()) ?? 0
+            // Last row before `i` holding `ys[j - 1]` (Rust keeps a
+            // hash map; a scan keeps this generic over any Eq type).
+            let k: u64 = 0
+            for r in 1..i {
+                if xs[r - 1] == ys[j - 1] { k = r }
+            }
             let insertion = d[(j + 1) * width + i] + 1
             let deletion = d[j * width + i + 1] + 1
             let transposition = d[db * width + k] + (i - k - 1) + 1 + (j - db - 1)
@@ -158,9 +178,15 @@ pub fn damerau_levenshtein(a: str, b: str) -> u64 {
                 min_u64(deletion, transposition),
             )
         }
-        last_row.insert(xs[i - 1].to_u64(), i)
     }
     d[(m + 1) * width + n + 1]
+}
+
+/// True Damerau-Levenshtein distance: like OSA, but substrings may be
+/// edited any number of times, so the triangle inequality holds.
+/// `damerau_levenshtein("ab", "bca")` is 2.
+pub fn damerau_levenshtein(a: str, b: str) -> u64 {
+    generic_damerau_levenshtein(codepoints(a), codepoints(b))
 }
 
 /// Damerau-Levenshtein as a similarity: 1.0 identical, 0.0 nothing
@@ -170,14 +196,13 @@ pub fn normalized_damerau_levenshtein(a: str, b: str) -> f64 {
     let ys = codepoints(b)
     if xs.len() == 0 && ys.len() == 0 { return 1.0 }
     let longest = max_u64(xs.len(), ys.len())
-    1.0 - damerau_levenshtein(a, b).to_f64() / longest.to_f64()
+    1.0 - generic_damerau_levenshtein(xs, ys).to_f64() / longest.to_f64()
 }
 
-/// Jaro similarity, 0.0 to 1.0. Two empty strings score 1.0;
-/// one empty string scores 0.0.
-pub fn jaro(a: str, b: str) -> f64 {
-    let xs = codepoints(a)
-    let ys = codepoints(b)
+/// Jaro similarity over any `std.Eq` elements, 0.0 to 1.0,
+/// mirroring Rust strsim's `generic_jaro`. Two empty sequences
+/// score 1.0; one empty sequence scores 0.0.
+pub fn generic_jaro<T: std.Eq>(xs: Vec<T>, ys: Vec<T>) -> f64 {
     let n = xs.len()
     let m = ys.len()
     if n == 0 && m == 0 { return 1.0 }
@@ -216,19 +241,31 @@ pub fn jaro(a: str, b: str) -> f64 {
     (mf / n.to_f64() + mf / m.to_f64() + (matches - transpositions).to_f64() / mf) / 3.0
 }
 
-/// Jaro with a boost for a common prefix of up to 4 codepoints,
-/// applied only when the Jaro score is above 0.7 — same rule as Rust.
-pub fn jaro_winkler(a: str, b: str) -> f64 {
-    let sim = jaro(a, b)
+/// Jaro similarity, 0.0 to 1.0. Two empty strings score 1.0;
+/// one empty string scores 0.0.
+pub fn jaro(a: str, b: str) -> f64 {
+    generic_jaro(codepoints(a), codepoints(b))
+}
+
+/// Jaro-Winkler over any `std.Eq` elements: Jaro with a boost for
+/// a common prefix of up to 4 elements, applied only when the Jaro
+/// score is above 0.7, mirroring Rust strsim's
+/// `generic_jaro_winkler`.
+pub fn generic_jaro_winkler<T: std.Eq>(xs: Vec<T>, ys: Vec<T>) -> f64 {
+    let sim = generic_jaro(xs, ys)
     if sim <= 0.7 { return sim }
-    let xs = codepoints(a)
-    let ys = codepoints(b)
     let limit = min_u64(min_u64(xs.len(), ys.len()), 4)
     let prefix: u64 = 0
     while prefix < limit && xs[prefix] == ys[prefix] {
         prefix = prefix + 1
     }
     sim + 0.1 * prefix.to_f64() * (1.0 - sim)
+}
+
+/// Jaro with a boost for a common prefix of up to 4 codepoints,
+/// applied only when the Jaro score is above 0.7 — same rule as Rust.
+pub fn jaro_winkler(a: str, b: str) -> f64 {
+    generic_jaro_winkler(codepoints(a), codepoints(b))
 }
 
 fn is_whitespace(cp: std.text.Char) -> bool {

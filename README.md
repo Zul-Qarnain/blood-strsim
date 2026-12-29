@@ -3,7 +3,7 @@
 [![CI](https://github.com/Zul-Qarnain/blood-strsim/actions/workflows/ci.yml/badge.svg)](https://github.com/Zul-Qarnain/blood-strsim/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Blood 0.0.26](https://img.shields.io/badge/Blood-0.0.26-red.svg)](https://github.com/anomalyco/blood)
-[![Tests](https://img.shields.io/badge/tests-26%20offline-brightgreen.svg)](#develop)
+[![Tests](https://img.shields.io/badge/tests-32%20offline-brightgreen.svg)](#develop)
 
 **String similarity metrics for [Blood](https://github.com/anomalyco/blood)** —
 Hamming, Levenshtein, optimal string alignment, Damerau-Levenshtein,
@@ -22,7 +22,7 @@ text and emoji count one character each, exactly like Rust's `chars()`.
 ## Install
 
 ```sh
-blood pkg add github:Zul-Qarnain/blood-strsim@v0.1.0 --name strsim
+blood pkg add github:Zul-Qarnain/blood-strsim@v0.1.1 --name strsim
 blood pkg lock
 ```
 
@@ -82,6 +82,20 @@ from 0.0 to 1.0 (1.0 = identical).
 | `strsim.jaro(a, b)` | `f64` | Jaro similarity; `("", "")` is 1.0, one empty is 0.0 |
 | `strsim.jaro_winkler(a, b)` | `f64` | Jaro + common-prefix boost (max 4 codepoints), only when Jaro > 0.7 |
 | `strsim.sorensen_dice(a, b)` | `f64` | Bigram Dice coefficient; whitespace is ignored entirely |
+| `strsim.generic_hamming(xs, ys)` | `u64` fails `{ strsim.Error }` | Hamming over any `Vec<T: std.Eq>` |
+| `strsim.generic_levenshtein(xs, ys)` | `u64` | Levenshtein over any `Vec<T: std.Eq>` (e.g. word-level `Vec<str>`) |
+| `strsim.generic_damerau_levenshtein(xs, ys)` | `u64` | True Damerau-Levenshtein over any `Vec<T: std.Eq>` |
+| `strsim.generic_jaro(xs, ys)` | `f64` | Jaro over any `Vec<T: std.Eq>` |
+| `strsim.generic_jaro_winkler(xs, ys)` | `f64` | Jaro-Winkler over any `Vec<T: std.Eq>` |
+
+The five `generic_*` functions are the Rust crate's generic API.
+Annotate the element type so Blood builds a `Vec`, not an array:
+
+```blood
+let a: Vec<u64> = [1, 2, 3]
+let b: Vec<u64> = [0, 2, 5]
+let d = strsim.generic_levenshtein(a, b)  // 2, the upstream example
+```
 
 Edge cases match Rust strsim exactly, including the odd ones:
 `sorensen_dice("", " ")` is 1.0, `sorensen_dice("apple event", "apple    event")`
@@ -93,8 +107,13 @@ is 1.0, and `osa_distance("ca", "abc")` is 3 while
 - **Codepoints, not grapheme clusters.** `"e\u{301}"` (e + combining
   accent) is 2 here, same as Rust. Grapheme-aware metrics need a
   segmentation package first.
-- **No generic variants.** Rust's `generic_levenshtein` etc. over
-  arbitrary element types are not ported; strings only.
+- **Generic variants take `Vec<T: std.Eq>` only.** Rust accepts any
+  iterator/slice pair (and different element types for some
+  functions); Blood 0.0.26 has no equivalent bound here, and
+  `std.text.Char` has no `std.Eq` impl, so codepoints are handled
+  as `u64` internally. There is no `generic_osa_distance`,
+  generic normalized score or generic Sorensen-Dice upstream, so
+  none is invented here.
 - **No `qgram`.** The Rust crate dropped it before 0.11.1, so there
   is nothing to port.
 - **Quadratic time/memory** for the edit distances, like the Rust
@@ -126,15 +145,14 @@ blood test
 blood run strsim.examples.did_you_mean.main
 ```
 
-26 offline tests: the Rust crate's own vectors plus Bangla, emoji
-and edge cases.
+32 offline tests: the Rust crate's own vectors plus generic
+variants, Bangla, emoji and edge cases.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please **star the repository
-first** — starring is how this small project gets discovered, and a
-star-gate check blocks merging until you have. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome; see
+[CONTRIBUTING.md](CONTRIBUTING.md). A star is appreciated — it helps
+this small project get discovered — but it is not required.
 
 ## License
 

@@ -12,7 +12,7 @@ semantics and test vectors.
 ## Install
 
 ```sh
-blood pkg add github:Zul-Qarnain/blood-strsim@v0.1.0 --name strsim
+blood pkg add github:Zul-Qarnain/blood-strsim@v0.1.1 --name strsim
 blood pkg lock
 ```
 
@@ -33,11 +33,17 @@ strsim.normalized_damerau_levenshtein(a, b)  // f64
 strsim.jaro("martha", "marhta")              // 0.9444...
 strsim.jaro_winkler("martha", "marhta")      // 0.9611... (prefix boost, Jaro > 0.7 only)
 strsim.sorensen_dice("healed", "sealed")     // 0.8 (whitespace ignored)
+// Generic variants over Vec<T: std.Eq> (annotate the Vec type):
+strsim.generic_hamming(xs, ys)?              // fails on unequal length
+strsim.generic_levenshtein(xs, ys)           // e.g. word-level Vec<str>
+strsim.generic_damerau_levenshtein(xs, ys)
+strsim.generic_jaro(xs, ys)
+strsim.generic_jaro_winkler(xs, ys)
 ```
 
 ## Rules an agent must not get wrong
 
-- `hamming` is the only failing function: unequal codepoint counts
+- `hamming`/`generic_hamming` are the only failing functions: unequal codepoint counts
   fail with `strsim.Error.DifferentLengthArgs`. Handle with `?` or
   `try ... match`.
 - Empty strings: normalized scores, `jaro`, `jaro_winkler` and
