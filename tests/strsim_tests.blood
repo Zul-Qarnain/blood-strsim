@@ -1,0 +1,268 @@
+namespace strsim.tests
+
+// Test vectors ported from the Rust strsim 0.11.1 test suite (MIT,
+// see README attribution), plus Bangla/emoji and edge cases of our own.
+
+fn near(got: f64, want: f64) -> bool {
+    let diff = got - want
+    if diff < 0.0 { diff > -0.00001 } else { diff < 0.00001 }
+}
+
+test "hamming basics" {
+    assert strsim.hamming("", "")? == 0
+    assert strsim.hamming("hamming", "hamming")? == 0
+    assert strsim.hamming("hamming", "hammers")? == 3
+    assert strsim.hamming("Friedrich Nietzs", "Jean-Paul Sartre")? == 14
+}
+
+test "hamming multibyte counts codepoints" {
+    assert strsim.hamming("hamming", "h香mmüng")? == 2
+    assert strsim.hamming("কখগ", "কখঘ")? == 1
+    assert strsim.hamming("a🙂b", "a🙃b")? == 1
+}
+
+test "hamming unequal length fails" {
+    let result = try strsim.hamming("hamming", "ham")
+    match result {
+        .Ok(_) => assert false,
+        .Err(err) => assert err == strsim.Error.DifferentLengthArgs,
+    }
+    let bangla = try strsim.hamming("বাংলা", "বাংল")
+    assert bangla.is_err()
+}
+
+test "levenshtein basics" {
+    assert strsim.levenshtein("", "") == 0
+    assert strsim.levenshtein("levenshtein", "levenshtein") == 0
+    assert strsim.levenshtein("kitten", "sitting") == 3
+    assert strsim.levenshtein("hello, world", "bye, world") == 5
+    assert strsim.levenshtein("", "sitting") == 7
+    assert strsim.levenshtein("kitten", "") == 6
+    assert strsim.levenshtein("flaw", "lawn") == 2
+}
+
+test "levenshtein multibyte and bangla" {
+    assert strsim.levenshtein("öঙ香", "abc") == 3
+    assert strsim.levenshtein("abc", "öঙ香") == 3
+    assert strsim.levenshtein("ঢাকা", "ঢাক") == 1
+    assert strsim.levenshtein("a🙂b", "a🙃b") == 1
+    assert strsim.levenshtein("🙂🙂🙂", "🙂") == 2
+}
+
+test "levenshtein long strings" {
+    assert strsim.levenshtein(
+        "The quick brown fox jumped over the angry dog.",
+        "Lorem ipsum dolor sit amet, dicta latine an eam.",
+    ) == 37
+}
+
+test "normalized levenshtein" {
+    assert near(strsim.normalized_levenshtein("kitten", "sitting"), 0.57142)
+    assert near(strsim.normalized_levenshtein("", ""), 1.0)
+    assert near(strsim.normalized_levenshtein("", "second"), 0.0)
+    assert near(strsim.normalized_levenshtein("first", ""), 0.0)
+    assert near(strsim.normalized_levenshtein("identical", "identical"), 1.0)
+    assert near(strsim.normalized_levenshtein("ঢাকা", "ঢাকা"), 1.0)
+}
+
+test "osa distance basics" {
+    assert strsim.osa_distance("", "") == 0
+    assert strsim.osa_distance("damerau", "damerau") == 0
+    assert strsim.osa_distance("", "damerau") == 7
+    assert strsim.osa_distance("damerau", "") == 7
+    assert strsim.osa_distance("ca", "abc") == 3
+    assert strsim.osa_distance("ab", "bca") == 3
+    assert strsim.osa_distance("damerau", "aderua") == 3
+    assert strsim.osa_distance("aderua", "damerau") == 3
+    assert strsim.osa_distance("Stewart", "Colbert") == 5
+}
+
+test "osa transpositions" {
+    assert strsim.osa_distance("abcdefghijkl", "bacedfgihjlk") == 4
+    assert strsim.osa_distance("foobar", "ofobar") == 1
+    assert strsim.osa_distance("specter", "spectre") == 1
+    assert strsim.osa_distance("a cat", "an abct") == 4
+    assert strsim.osa_distance("damerau", "aderuaxyz") == 6
+    assert strsim.osa_distance("öঙ香", "abc") == 3
+}
+
+test "osa long strings" {
+    assert strsim.osa_distance(
+        "The quick brown fox jumped over the angry dog.",
+        "Lehem ipsum dolor sit amet, dicta latine an eam.",
+    ) == 36
+}
+
+test "damerau levenshtein basics" {
+    assert strsim.damerau_levenshtein("", "") == 0
+    assert strsim.damerau_levenshtein("damerau", "damerau") == 0
+    assert strsim.damerau_levenshtein("", "damerau") == 7
+    assert strsim.damerau_levenshtein("damerau", "") == 7
+    assert strsim.damerau_levenshtein("ca", "abc") == 2
+    assert strsim.damerau_levenshtein("ab", "bca") == 2
+    assert strsim.damerau_levenshtein("damerau", "aderua") == 3
+    assert strsim.damerau_levenshtein("Stewart", "Colbert") == 5
+}
+
+test "damerau unrestricted edits beat osa" {
+    // The classic split: OSA may edit a substring only once.
+    assert strsim.osa_distance("ca", "abc") == 3
+    assert strsim.damerau_levenshtein("ca", "abc") == 2
+    assert strsim.osa_distance("a cat", "an abct") == 4
+    assert strsim.damerau_levenshtein("a cat", "an abct") == 3
+    assert strsim.damerau_levenshtein("abcdefghijkl", "bacedfgihjlk") == 4
+    assert strsim.damerau_levenshtein("foobar", "ofobar") == 1
+    assert strsim.damerau_levenshtein("specter", "spectre") == 1
+    assert strsim.damerau_levenshtein("öঙ香", "abc") == 3
+    assert strsim.damerau_levenshtein("ঢাকা", "ঢাকা") == 0
+}
+
+test "damerau long strings" {
+    assert strsim.damerau_levenshtein(
+        "The quick brown fox jumped over the angry dog.",
+        "Lehem ipsum dolor sit amet, dicta latine an eam.",
+    ) == 36
+}
+
+test "normalized damerau levenshtein" {
+    assert near(strsim.normalized_damerau_levenshtein("levenshtein", "löwenbräu"), 0.27272)
+    assert near(strsim.normalized_damerau_levenshtein("", ""), 1.0)
+    assert near(strsim.normalized_damerau_levenshtein("", "flower"), 0.0)
+    assert near(strsim.normalized_damerau_levenshtein("tree", ""), 0.0)
+    assert near(strsim.normalized_damerau_levenshtein("sunglasses", "sunglasses"), 1.0)
+}
+
+test "jaro basics" {
+    assert near(strsim.jaro("", ""), 1.0)
+    assert near(strsim.jaro("", "jaro"), 0.0)
+    assert near(strsim.jaro("distance", ""), 0.0)
+    assert near(strsim.jaro("jaro", "jaro"), 1.0)
+    assert near(strsim.jaro("a", "b"), 0.0)
+    assert near(strsim.jaro("a", "a"), 1.0)
+    assert near(strsim.jaro("🙂", "🙂"), 1.0)
+    assert near(strsim.jaro("ঢাকা", "ঢাকা"), 1.0)
+}
+
+test "jaro known values" {
+    assert near(strsim.jaro("dixon", "dicksonx"), 0.76666)
+    assert near(strsim.jaro("dwayne", "duane"), 0.82222)
+    assert near(strsim.jaro("martha", "marhta"), 0.94444)
+    assert near(strsim.jaro("a jke", "jane a k"), 0.6)
+    assert near(strsim.jaro("Friedrich Nietzsche", "Jean-Paul Sartre"), 0.39188)
+    assert near(strsim.jaro("a", "ab"), 0.83333)
+    assert near(strsim.jaro("ab", "a"), 0.83333)
+}
+
+test "jaro multibyte" {
+    assert near(strsim.jaro("testabctest", "testöঙ香test"), 0.81818)
+    assert near(strsim.jaro("testöঙ香test", "testabctest"), 0.81818)
+}
+
+test "jaro winkler basics" {
+    assert near(strsim.jaro_winkler("", ""), 1.0)
+    assert near(strsim.jaro_winkler("", "jaro-winkler"), 0.0)
+    assert near(strsim.jaro_winkler("distance", ""), 0.0)
+    assert near(strsim.jaro_winkler("Jaro-Winkler", "Jaro-Winkler"), 1.0)
+    assert near(strsim.jaro_winkler("a", "b"), 0.0)
+    assert near(strsim.jaro_winkler("a", "a"), 1.0)
+}
+
+test "jaro winkler known values" {
+    assert near(strsim.jaro_winkler("dixon", "dicksonx"), 0.81333)
+    assert near(strsim.jaro_winkler("dicksonx", "dixon"), 0.81333)
+    assert near(strsim.jaro_winkler("dwayne", "duane"), 0.84)
+    assert near(strsim.jaro_winkler("martha", "marhta"), 0.96111)
+    assert near(strsim.jaro_winkler("cheeseburger", "cheese fries"), 0.86666)
+    assert near(strsim.jaro_winkler("Thorkel", "Thorgier"), 0.86785)
+    assert near(strsim.jaro_winkler("Dinsdale", "D"), 0.7375)
+    assert near(strsim.jaro_winkler("Friedrich Nietzsche", "Fran-Paul Sartre"), 0.45248)
+}
+
+test "jaro winkler no boost below threshold" {
+    // Jaro is 0.6 here, at or below 0.7, so no prefix boost applies.
+    assert near(strsim.jaro_winkler("a jke", "jane a k"), 0.6)
+    assert near(strsim.jaro_winkler("testabctest", "testöঙ香test"), 0.89090)
+    assert near(
+        strsim.jaro_winkler("thequickbrownfoxjumpedoverx", "thequickbrownfoxjumpedovery"),
+        0.98519,
+    )
+}
+
+test "sorensen dice basics" {
+    assert near(strsim.sorensen_dice("a", "a"), 1.0)
+    assert near(strsim.sorensen_dice("a", "b"), 0.0)
+    assert near(strsim.sorensen_dice("", ""), 1.0)
+    assert near(strsim.sorensen_dice("a", ""), 0.0)
+    assert near(strsim.sorensen_dice("", "a"), 0.0)
+    assert near(strsim.sorensen_dice("french", "quebec"), 0.0)
+    assert near(strsim.sorensen_dice("france", "france"), 1.0)
+    assert near(strsim.sorensen_dice("feris", "ferris"), 0.88888)
+    assert near(strsim.sorensen_dice("ঢাকা", "ঢাকা"), 1.0)
+}
+
+test "sorensen dice ignores whitespace" {
+    assert near(strsim.sorensen_dice("apple event", "apple    event"), 1.0)
+    assert near(strsim.sorensen_dice("", " "), 1.0)
+    assert near(strsim.sorensen_dice("a", "a "), 1.0)
+    assert near(strsim.sorensen_dice("a", "b "), 0.0)
+    assert near(strsim.sorensen_dice("iphone", "iphone x"), 0.90909)
+}
+
+test "sorensen dice known values" {
+    assert near(strsim.sorensen_dice("fRaNce", "france"), 0.2)
+    assert near(strsim.sorensen_dice("healed", "sealed"), 0.8)
+    assert near(strsim.sorensen_dice("c𝄞", "ac𝄞é"), 0.5)
+    assert near(strsim.sorensen_dice("web applications", "applications of the web"), 0.78787)
+    assert near(
+        strsim.sorensen_dice("this will have a typo somewhere", "this will huve a typo somewhere"),
+        0.92,
+    )
+    assert near(strsim.sorensen_dice("this has one extra word", "this has one word"), 0.77419)
+}
+
+test "sorensen dice long strings" {
+    assert near(
+        strsim.sorensen_dice(
+            "Olive-green table for sale, in extremely good condition.",
+            "For sale: table in very good  condition, olive green in colour.",
+        ),
+        0.60606,
+    )
+    assert near(
+        strsim.sorensen_dice(
+            "Olive-green table for sale, in extremely good condition.",
+            "For sale: green Subaru Impreza, 210,000 miles",
+        ),
+        0.25581,
+    )
+    assert near(
+        strsim.sorensen_dice(
+            "Olive-green table for sale, in extremely good condition.",
+            "Wanted: mountain bike with at least 21 gears.",
+        ),
+        0.14117,
+    )
+}
+
+test "distances are symmetric" {
+    assert strsim.levenshtein("kitten", "sitting") == strsim.levenshtein("sitting", "kitten")
+    assert strsim.osa_distance("damerau", "aderua") == strsim.osa_distance("aderua", "damerau")
+    assert strsim.damerau_levenshtein("ca", "abc") == strsim.damerau_levenshtein("abc", "ca")
+    assert near(strsim.jaro("martha", "marhta"), strsim.jaro("marhta", "martha"))
+    assert near(strsim.sorensen_dice("healed", "sealed"), strsim.sorensen_dice("sealed", "healed"))
+}
+
+test "similarities stay in range" {
+    let pairs = [["", ""], ["", "x"], ["abc", "xyz"], ["ঢাকা", "চট্টগ্রাম"], ["🙂🙃", "🙃🙂"]]
+    for i in 0..pairs.len() {
+        let a = pairs[i][0]
+        let b = pairs[i][1]
+        assert strsim.jaro(a, b) >= 0.0 && strsim.jaro(a, b) <= 1.0
+        assert strsim.jaro_winkler(a, b) >= 0.0 && strsim.jaro_winkler(a, b) <= 1.0
+        assert strsim.sorensen_dice(a, b) >= 0.0 && strsim.sorensen_dice(a, b) <= 1.0
+        assert strsim.normalized_levenshtein(a, b) >= 0.0
+        assert strsim.normalized_levenshtein(a, b) <= 1.0
+        assert strsim.normalized_damerau_levenshtein(a, b) >= 0.0
+        assert strsim.normalized_damerau_levenshtein(a, b) <= 1.0
+    }
+}

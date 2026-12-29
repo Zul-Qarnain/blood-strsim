@@ -1,0 +1,7 @@
+/// String similarity metrics for Blood: Hamming, Levenshtein, OSA and Damerau-Levenshtein distances, Jaro, Jaro-Winkler and Sorensen-Dice similarities, over Unicode codepoints. Pure Blood, no capabilities.
+Package {
+    name: "strsim"
+    version: "0.1.0"
+    caps: []
+    toolchain: "0.0.26"
+}

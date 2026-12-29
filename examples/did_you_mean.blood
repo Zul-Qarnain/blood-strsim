@@ -1,0 +1,32 @@
+namespace strsim.examples.did_you_mean
+
+/// Did-you-mean fuzzy search over a small word list, plus a tour of
+/// every metric. All data is fake. This package declares `caps: []`,
+/// so the example prints with `dbg` (no host capability needed)
+/// instead of stdio.
+/// Run: blood run strsim.examples.did_you_mean.main
+pub fn main() fails { strsim.Error } {
+    let words = ["apple", "apply", "apricot", "banana", "bandana", "orange"]
+    let query = "aple"
+    let best = ""
+    let best_score = 0.0
+    for i in 0..words.len() {
+        let score = strsim.jaro_winkler(query, words[i])
+        if score > best_score {
+            best_score = score
+            best = words[i].clone()
+        }
+    }
+    dbg("did you mean: $best")
+    let a = "kitten"
+    let b = "sitting"
+    dbg("hamming(hamming, hammers) = ${strsim.hamming("hamming", "hammers")?}")
+    dbg("levenshtein($a, $b) = ${strsim.levenshtein(a, b)}")
+    dbg("normalized_levenshtein($a, $b) = ${strsim.normalized_levenshtein(a, b)}")
+    dbg("osa_distance(ab, bca) = ${strsim.osa_distance("ab", "bca")}")
+    dbg("damerau_levenshtein(ab, bca) = ${strsim.damerau_levenshtein("ab", "bca")}")
+    dbg("normalized_damerau_levenshtein($a, $b) = ${strsim.normalized_damerau_levenshtein(a, b)}")
+    dbg("jaro(martha, marhta) = ${strsim.jaro("martha", "marhta")}")
+    dbg("jaro_winkler(martha, marhta) = ${strsim.jaro_winkler("martha", "marhta")}")
+    let _ = dbg("sorensen_dice(healed, sealed) = ${strsim.sorensen_dice("healed", "sealed")}")
+}

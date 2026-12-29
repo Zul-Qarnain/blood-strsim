@@ -1,0 +1,281 @@
+namespace strsim
+
+// String similarity metrics, ported from the Rust `strsim` crate
+// (version 0.11.1, MIT). Every function works on Unicode codepoints,
+// not bytes, so Bangla text and emoji count one character each —
+// exactly like Rust's `chars()`.
+//
+// Distances return `u64` (0 means identical). Similarities return
+// `f64` between 0.0 and 1.0 (1.0 means identical).
+
+/// The only failure in this package: `hamming` needs equal lengths.
+@derive(Copy, std.Eq, std.Show)
+pub enum Error {
+    DifferentLengthArgs,
+}
+
+fn codepoints(s: str) -> Vec<std.text.Char> {
+    let out = Vec.new<std.text.Char>()
+    for c in s.chars() {
+        out.push(c)
+    }
+    out
+}
+
+fn min_u64(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn max_u64(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+/// Number of positions where the two strings differ.
+/// Fails with `Error.DifferentLengthArgs` when the codepoint counts
+/// differ, mirroring Rust strsim's `Err(DifferentLengthArgs)`.
+///
+/// `hamming("hamming", "hammers")` is 3.
+pub fn hamming(a: str, b: str) -> u64 fails { Error } {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    if xs.len() != ys.len() {
+        fail .DifferentLengthArgs
+    }
+    let count: u64 = 0
+    for i in 0..xs.len() {
+        if xs[i] != ys[i] { count = count + 1 }
+    }
+    count
+}
+
+/// Minimum insertions, deletions and substitutions to turn `a` into `b`.
+///
+/// `levenshtein("kitten", "sitting")` is 3.
+pub fn levenshtein(a: str, b: str) -> u64 {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    let n = xs.len()
+    let m = ys.len()
+    if n == 0 { return m }
+    if m == 0 { return n }
+    let prev = Vec.filled<u64>(m + 1, 0)
+    let curr = Vec.filled<u64>(m + 1, 0)
+    for j in 0..=m { prev[j] = j }
+    for i in 1..=n {
+        curr[0] = i
+        for j in 1..=m {
+            let cost: u64 = if xs[i - 1] == ys[j - 1] { 0 } else { 1 }
+            curr[j] = min_u64(
+                min_u64(curr[j - 1] + 1, prev[j] + 1),
+                prev[j - 1] + cost,
+            )
+        }
+        for j in 0..=m { prev[j] = curr[j] }
+    }
+    prev[m]
+}
+
+/// Levenshtein as a similarity: 1.0 identical, 0.0 nothing shared.
+/// Two empty strings score 1.0; one empty string scores 0.0.
+pub fn normalized_levenshtein(a: str, b: str) -> f64 {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    if xs.len() == 0 && ys.len() == 0 { return 1.0 }
+    let longest = max_u64(xs.len(), ys.len())
+    1.0 - levenshtein(a, b).to_f64() / longest.to_f64()
+}
+
+/// Optimal string alignment distance: Levenshtein plus adjacent
+/// transpositions, but each substring may be edited only once.
+/// `osa_distance("ab", "bca")` is 3, where true Damerau is 2.
+pub fn osa_distance(a: str, b: str) -> u64 {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    let n = xs.len()
+    let m = ys.len()
+    if n == 0 { return m }
+    if m == 0 { return n }
+    let width = m + 1
+    let d = Vec.filled<u64>((n + 1) * width, 0)
+    for i in 0..=n { d[i * width] = i }
+    for j in 0..=m { d[j] = j }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost: u64 = if xs[i - 1] == ys[j - 1] { 0 } else { 1 }
+            let best = min_u64(
+                min_u64(d[i * width + j - 1] + 1, d[(i - 1) * width + j] + 1),
+                d[(i - 1) * width + j - 1] + cost,
+            )
+            d[i * width + j] = best
+            if i > 1 && j > 1 && xs[i - 1] == ys[j - 2] && xs[i - 2] == ys[j - 1] {
+                d[i * width + j] = min_u64(d[i * width + j], d[(i - 2) * width + j - 2] + 1)
+            }
+        }
+    }
+    d[n * width + m]
+}
+
+/// True Damerau-Levenshtein distance: like OSA, but substrings may be
+/// edited any number of times, so the triangle inequality holds.
+/// `damerau_levenshtein("ab", "bca")` is 2.
+pub fn damerau_levenshtein(a: str, b: str) -> u64 {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    let n = xs.len()
+    let m = ys.len()
+    if n == 0 { return m }
+    if m == 0 { return n }
+    // Lowrance-Wagner matrix with a sentinel border row/column.
+    // Cell (i, j) lives at d[j * width + i].
+    let width = n + 2
+    let d = Vec.filled<u64>(width * (m + 2), 0)
+    let max_distance = n + m
+    d[0] = max_distance
+    for i in 0..=n {
+        d[i + 1] = max_distance
+        d[width + i + 1] = i
+    }
+    for j in 0..=m {
+        d[(j + 1) * width] = max_distance
+        d[(j + 1) * width + 1] = j
+    }
+    let last_row = Map.new<u64, u64>()
+    for i in 1..=n {
+        let db: u64 = 0
+        for j in 1..=m {
+            let k = last_row.lookup(ys[j - 1].to_u64()) ?? 0
+            let insertion = d[(j + 1) * width + i] + 1
+            let deletion = d[j * width + i + 1] + 1
+            let transposition = d[db * width + k] + (i - k - 1) + 1 + (j - db - 1)
+            let substitution = if xs[i - 1] == ys[j - 1] {
+                db = j
+                d[j * width + i]
+            } else {
+                d[j * width + i] + 1
+            }
+            d[(j + 1) * width + i + 1] = min_u64(
+                min_u64(substitution, insertion),
+                min_u64(deletion, transposition),
+            )
+        }
+        last_row.insert(xs[i - 1].to_u64(), i)
+    }
+    d[(m + 1) * width + n + 1]
+}
+
+/// Damerau-Levenshtein as a similarity: 1.0 identical, 0.0 nothing
+/// shared. Two empty strings score 1.0; one empty string scores 0.0.
+pub fn normalized_damerau_levenshtein(a: str, b: str) -> f64 {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    if xs.len() == 0 && ys.len() == 0 { return 1.0 }
+    let longest = max_u64(xs.len(), ys.len())
+    1.0 - damerau_levenshtein(a, b).to_f64() / longest.to_f64()
+}
+
+/// Jaro similarity, 0.0 to 1.0. Two empty strings score 1.0;
+/// one empty string scores 0.0.
+pub fn jaro(a: str, b: str) -> f64 {
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    let n = xs.len()
+    let m = ys.len()
+    if n == 0 && m == 0 { return 1.0 }
+    if n == 0 || m == 0 { return 0.0 }
+    let search_range = if max_u64(n, m) / 2 == 0 { 0 } else { max_u64(n, m) / 2 - 1 }
+    let x_flags = Vec.filled<bool>(n, false)
+    let y_flags = Vec.filled<bool>(m, false)
+    let matches: u64 = 0
+    for i in 0..n {
+        let lo = if i > search_range { i - search_range } else { 0 }
+        let hi = min_u64(m, i + search_range + 1)
+        let j = lo
+        while j < hi {
+            if xs[i] == ys[j] && !y_flags[j] {
+                x_flags[i] = true
+                y_flags[j] = true
+                matches = matches + 1
+                j = hi
+            } else {
+                j = j + 1
+            }
+        }
+    }
+    if matches == 0 { return 0.0 }
+    let transpositions: u64 = 0
+    let k: u64 = 0
+    for i in 0..n {
+        if x_flags[i] {
+            while !y_flags[k] { k = k + 1 }
+            if xs[i] != ys[k] { transpositions = transpositions + 1 }
+            k = k + 1
+        }
+    }
+    let transpositions = transpositions / 2
+    let mf = matches.to_f64()
+    (mf / n.to_f64() + mf / m.to_f64() + (matches - transpositions).to_f64() / mf) / 3.0
+}
+
+/// Jaro with a boost for a common prefix of up to 4 codepoints,
+/// applied only when the Jaro score is above 0.7 — same rule as Rust.
+pub fn jaro_winkler(a: str, b: str) -> f64 {
+    let sim = jaro(a, b)
+    if sim <= 0.7 { return sim }
+    let xs = codepoints(a)
+    let ys = codepoints(b)
+    let limit = min_u64(min_u64(xs.len(), ys.len()), 4)
+    let prefix: u64 = 0
+    while prefix < limit && xs[prefix] == ys[prefix] {
+        prefix = prefix + 1
+    }
+    sim + 0.1 * prefix.to_f64() * (1.0 - sim)
+}
+
+fn is_whitespace(cp: std.text.Char) -> bool {
+    // Unicode White_Space property, as Rust char::is_whitespace.
+    cp == 0x09 || cp == 0x0A || cp == 0x0B || cp == 0x0C || cp == 0x0D
+        || cp == 0x20 || cp == 0x85 || cp == 0xA0 || cp == 0x1680
+        || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x2028 || cp == 0x2029
+        || cp == 0x202F || cp == 0x205F || cp == 0x3000
+}
+
+fn without_whitespace(s: str) -> Vec<std.text.Char> {
+    let out = Vec.new<std.text.Char>()
+    for c in s.chars() {
+        if !is_whitespace(c) { out.push(c) }
+    }
+    out
+}
+
+/// Sorensen-Dice similarity over character bigrams, 0.0 to 1.0.
+/// Whitespace is ignored entirely, matching Rust strsim:
+/// `sorensen_dice("apple event", "apple    event")` is 1.0, and
+/// `sorensen_dice("", " ")` is 1.0 while `sorensen_dice("", "a")` is 0.0.
+pub fn sorensen_dice(a: str, b: str) -> f64 {
+    let xs = without_whitespace(a)
+    let ys = without_whitespace(b)
+    if xs.len() < 2 {
+        // Fewer than two non-space codepoints: equal only if identical.
+        if xs.len() != ys.len() { return 0.0 }
+        for i in 0..xs.len() {
+            if xs[i] != ys[i] { return 0.0 }
+        }
+        return 1.0
+    }
+    if ys.len() < 2 { return 0.0 }
+    let counts = Map.new<u64, u64>()
+    for i in 0..xs.len() - 1 {
+        let key = xs[i].to_u64() * 4294967296 + xs[i + 1].to_u64()
+        counts.insert(key, (counts.lookup(key) ?? 0) + 1)
+    }
+    let intersection: u64 = 0
+    for i in 0..ys.len() - 1 {
+        let key = ys[i].to_u64() * 4294967296 + ys[i + 1].to_u64()
+        let left = counts.lookup(key) ?? 0
+        if left > 0 {
+            counts.insert(key, left - 1)
+            intersection = intersection + 1
+        }
+    }
+    (2 * intersection).to_f64() / (xs.len() + ys.len() - 2).to_f64()
+}
