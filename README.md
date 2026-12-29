@@ -21,14 +21,12 @@ text and emoji count one character each, exactly like Rust's `chars()`.
 
 ## Install
 
-Once published:
-
 ```sh
 blood pkg add github:Zul-Qarnain/blood-strsim@v0.1.0 --name strsim
 blood pkg lock
 ```
 
-Or from the blood.supply registry, once listed there:
+Or from the [blood.supply registry](https://blood.supply/registry/#/zul-qarnain/strsim):
 
 ```sh
 blood pkg add zul-qarnain/strsim
